@@ -11,16 +11,41 @@ from urllib.request import Request, urlopen
 
 from pydantic import TypeAdapter
 
-from .modules.blog.cards import SLUG_PATTERN, BlogCard, export_markdown
+from .modules.blog.cards import ASSET_PATH_PATTERN, SLUG_PATTERN, BlogCard, export_markdown
 
-SITE_REVISION = "c23bcbfad5f1307cb32874fab723a2078220ae97"
+SITE_REVISION = "74ccb15956b97739a92277cfe6c24db5c17841cb"
 SITE_ARCHIVE = f"https://codeload.github.com/feightwywx/drwf.ink/tar.gz/{SITE_REVISION}"
 
 
+def export_content(site: Path, cards: list[BlogCard], api_url: str, headers: dict[str, str]) -> None:
+    blog = site / "blog"
+    for source in blog.glob("*.md"):
+        source.unlink()
+    for card in cards:
+        if not re.fullmatch(SLUG_PATTERN, card.slug):
+            raise ValueError(f"Invalid blog slug: {card.slug!r}")
+        (blog / f"{card.slug}.md").write_text(export_markdown(card), encoding="utf-8")
+
+    ids = dict.fromkeys(asset_id for card in cards for asset_id in card.asset_ids)
+    for asset_id in ids:
+        request = Request(f"{api_url}/api/blog/assets/{asset_id}", headers=headers)
+        with urlopen(request, timeout=30) as response:
+            path = response.headers.get("X-Blog-Asset-Path", "")
+            if not re.fullmatch(ASSET_PATH_PATTERN, path):
+                raise ValueError(f"Invalid blog asset path: {path!r}")
+            destination = site / "public" / path.lstrip("/")
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            with destination.open("wb") as output:
+                shutil.copyfileobj(response, output)
+    print(f"Exported {len(cards)} articles and {len(ids)} images. Building the site.", flush=True)
+
+
 def build_blog(api_url: str, output: Path) -> None:
-    cards_url = f"{api_url.rstrip('/')}/api/blog"
+    api_url = api_url.rstrip("/")
+    cards_url = f"{api_url}/api/blog"
     print(f"Reading blog cards from {cards_url}.", flush=True)
-    request = Request(cards_url, headers={"Authorization": f"Bearer {os.environ['CROCUTA_API_TOKEN']}"})
+    headers = {"Authorization": f"Bearer {os.environ['CROCUTA_API_TOKEN']}"}
+    request = Request(cards_url, headers=headers)
     with urlopen(request, timeout=30) as response:
         cards = TypeAdapter(list[BlogCard]).validate_json(response.read())
     if not cards:
@@ -34,20 +59,19 @@ def build_blog(api_url: str, output: Path) -> None:
                 archive.extractall(root, filter="data")
         site = root / f"drwf.ink-{SITE_REVISION}"
 
-        for card in cards:
-            if not re.fullmatch(SLUG_PATTERN, card.slug):
-                raise ValueError(f"Invalid blog slug: {card.slug!r}")
-            (site / "blog" / f"{card.slug}.md").write_bytes(export_markdown(card).encode("utf-8"))
-        print(f"Exported {len(cards)} blog cards. Building the site.", flush=True)
+        legacy_images = site / "public" / "usr" / "uploads"
+        if legacy_images.is_dir():
+            shutil.rmtree(legacy_images)
+        export_content(site, cards, api_url, headers)
 
-        env = {**os.environ, "NEXT_TELEMETRY_DISABLED": "1"}
+        env = {**os.environ, "ASTRO_TELEMETRY_DISABLED": "1"}
         subprocess.run(
             ["corepack", "yarn", "install", "--immutable"], cwd=site, env=env, check=True, timeout=300
         )
         subprocess.run(["corepack", "yarn", "build"], cwd=site, env=env, check=True, timeout=300)
 
         output.mkdir(parents=True, exist_ok=True)
-        shutil.copytree(site / ".next", output / ".next", ignore=shutil.ignore_patterns("cache"))
+        shutil.copytree(site / "dist", output / "dist")
 
 
 if __name__ == "__main__":

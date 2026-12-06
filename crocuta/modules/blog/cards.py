@@ -2,12 +2,16 @@
 
 from datetime import UTC, date, datetime, time, timedelta, timezone
 from typing import Annotated
+from uuid import UUID
 
 import yaml
-from pydantic import BaseModel, BeforeValidator, ConfigDict, StringConstraints
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
 
 SLUG_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$"
 Title = Annotated[str, StringConstraints(pattern=r"\S", max_length=500)]
+CoverPath = Annotated[str, StringConstraints(pattern=r"^/(?:[A-Za-z0-9_-]+/)*[A-Za-z0-9_-][A-Za-z0-9_.-]*$")]
+ASSET_PATH_PATTERN = r"^/statics/blog/[0-9]{4}/[0-9]{2}/[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:png|jpe?g|gif|webp|avif)$"
+AssetPath = Annotated[str, StringConstraints(pattern=ASSET_PATH_PATTERN)]
 BLOG_TIMEZONE = timezone(timedelta(hours=8))
 
 
@@ -34,10 +38,12 @@ class BlogMetadata(BaseModel):
     created: BlogTimestamp
     modified: BlogTimestamp | None = None
     tags: list[str]
+    cover: CoverPath | None = None
 
 
 class BlogPost(BlogMetadata):
     content: str
+    asset_ids: list[UUID] = Field(default_factory=list)
 
 
 class BlogCard(BlogPost):

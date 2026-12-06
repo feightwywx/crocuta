@@ -1,6 +1,6 @@
 {
   "name": "构建 drwf.ink 博客",
-  "description": "通过 Crocuta API 获取当前博客卡片，导出 Markdown 并生成 Next.js 构建产物。",
+  "description": "通过 Crocuta API 获取博客文章和图片，生成 Astro 静态站点。",
   "type": "dockerfile",
   "shared_files": [
     "crocuta/__init__.py",

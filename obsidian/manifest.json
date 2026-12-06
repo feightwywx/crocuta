@@ -1,0 +1,9 @@
+{
+  "id": "crocuta-sync",
+  "name": "Crocuta Sync",
+  "version": "0.1.1",
+  "minAppVersion": "1.11.4",
+  "description": "Sync blog Markdown and images between an Obsidian vault and Crocuta.",
+  "author": "Curry Cloud",
+  "isDesktopOnly": false
+}

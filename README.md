@@ -50,7 +50,7 @@ $run = Invoke-RestMethod -Method Post -Uri "$api/tasks/blog-build/runs" -Headers
 Invoke-RestMethod "$api/task-runs/$($run.id)" -Headers $headers
 ```
 
-等状态变为 `succeeded` 后，打开 `artifact` 指向的产物目录，博客页面在其中的 `.next/server/pages/`。任务定义、两种执行类型和状态规则见 [Task 行为](docs/tasks.md)。
+等状态变为 `succeeded` 后，打开 `artifact` 指向的产物目录，博客页面在其中的 `dist/`。任务定义、两种执行类型和状态规则见 [Task 行为](docs/tasks.md)。
 
 MCP 客户端通过 Authorization 请求头携带应用凭证，用 Streamable HTTP 连接 `http://127.0.0.1:8000/mcp`，调用 `read_blog_post`，参数 `slug` 填 `33`。该应用需要工具调用权限和博文读取权限。
 

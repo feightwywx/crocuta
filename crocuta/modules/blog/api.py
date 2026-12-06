@@ -1,11 +1,16 @@
 from asyncio import to_thread
 from typing import Annotated
+from uuid import UUID
+
+from fastapi import Body, Query
 
 from ...cards import CardDefinition
 from ...module import Module, http_error, request_body, text_response
 from .article import BlogRecord, ImportConflict, InvalidMarkdown, TitleUpdate, import_article
+from .assets import register_assets
 from .cards import BlogCard, export_markdown
 from .comments import Slug, register_comments
+from .sync import register_sync
 
 
 def require_card(record: BlogRecord | None) -> BlogCard:
@@ -15,6 +20,7 @@ def require_card(record: BlogRecord | None) -> BlogCard:
 
 
 def register(module: Module) -> None:
+    assets = register_assets(module)
     cards = module.card(CardDefinition(
         model=BlogRecord,
         table="blog_article",
@@ -22,17 +28,26 @@ def register(module: Module) -> None:
         columns={
             "slug": "text", "source_sha256": "text", "title": "text",
             "category": "text", "created": "timestamptz", "modified": "timestamptz",
-            "tags": "text[]", "content": "text",
+            "tags": "text[]", "cover": "text", "content": "text", "asset_ids": "uuid[]",
         },
-        nullable=("modified",),
+        nullable=("modified", "cover"),
         name="article",
     ))
+    register_sync(module, cards, assets)
+
+    def validate_assets(asset_ids: list[UUID]) -> list[UUID]:
+        ids = list(dict.fromkeys(asset_ids))
+        for asset_id in ids:
+            if assets.get(asset_id) is None:
+                raise http_error(422, f"Unknown blog asset: {asset_id}")
+        return ids
 
     @module.http("PUT", "/{slug}/import", requires=(cards.operation("create"),),
                  description="导入 Markdown，重复导入返回已有文章时还需要 article/read")
-    def import_post(slug: Slug, markdown: Annotated[bytes, request_body("text/markdown")]) -> BlogCard:
+    def import_post(slug: Slug, markdown: Annotated[bytes, request_body("text/markdown")],
+                    asset_ids: Annotated[list[UUID] | None, Query()] = None) -> BlogCard:
         try:
-            return import_article(cards, slug, markdown)
+            return import_article(cards, slug, markdown, validate_assets(asset_ids or []))
         except InvalidMarkdown as exc:
             raise http_error(422, str(exc)) from exc
         except ImportConflict as exc:
@@ -49,6 +64,11 @@ def register(module: Module) -> None:
     @module.http("PATCH", "/{slug}", requires=(cards.operation("update"),), description="修改文章标题")
     def update_title(slug: Slug, update: TitleUpdate) -> BlogCard:
         return require_card(cards.patch(slug, {"title": update.title}))
+
+    @module.http("PUT", "/{slug}/assets", requires=(cards.operation("update"), assets.operation("read")),
+                 description="设置文章使用的博客图片 ID 列表")
+    def update_asset_ids(slug: Slug, asset_ids: Annotated[list[UUID], Body()]) -> BlogCard:
+        return require_card(cards.patch(slug, {"asset_ids": validate_assets(asset_ids)}))
 
     @module.http("GET", "/{slug}/export", requires=(cards.operation("read"),),
                  description="导出单篇文章为 Markdown", response_media_type="text/markdown")

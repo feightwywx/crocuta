@@ -28,7 +28,7 @@ ORDER BY key;
 | `dockerfile` | ZIP 根目录放 `Dockerfile`。执行器用它构建镜像，启动一次性容器，由镜像的 `ENTRYPOINT` 和 `CMD` 决定启动命令 |
 | `command` | 执行器在宿主机的解包目录按 `entrypoint` 直接启动进程，使用执行器账户的权限。脚本可显式指定解释器，例如 `["pwsh", "-NoProfile", "-File", "./run.ps1"]` |
 
-仓库中的 `task_payloads/blog-build` 提供博客任务的初始定义和文件，运行时使用 PostgreSQL 保存的 ZIP。博客任务是 `dockerfile` 类型，由包内的 Dockerfile 安装依赖并启动构建脚本。脚本通过 `GET /api/blog` 读卡片，从 GitHub 下载固定版本的站点源码。 [博客输出方案](./blog-drwf-ink.md)
+仓库中的 `task_payloads/blog-build` 提供博客任务的初始定义和文件，运行时使用 PostgreSQL 保存的 ZIP。博客任务是 `dockerfile` 类型，由包内的 Dockerfile 安装依赖并启动构建脚本。脚本从 Crocuta 读取文章和关联图片，从 GitHub 下载固定版本的 Astro 站点源码。 [博客输出方案](./blog-drwf-ink.md)
 
 ## 触发与查询
 
@@ -56,4 +56,4 @@ pwsh -File ./scripts/task-runner.ps1
 
 执行器通过 `CROCUTA_API_URL` 提供中台访问地址，以 `CROCUTA_API_TOKEN` 提供任务读取 API 的应用凭证，通过 `TASK_OUTPUT_DIR` 提供产物目录。对 `dockerfile`，容器内的产物目录是 `/output`，由任务创建并设为可写。对 `command`，执行器预先在宿主机准备该目录。
 
-入口进程成功退出并收集完产物后，`artifact` 返回相对于项目目录的路径 `.demo/builds/<运行 ID>`。博客的 `.next` 位于该目录内。失败原因见运行记录的 `error`，执行日志见执行器终端。
+入口进程成功退出并收集完产物后，`artifact` 返回相对于项目目录的路径 `.demo/builds/<运行 ID>`。博客静态站点位于该目录下的 `dist/`。失败原因见运行记录的 `error`，执行日志见执行器终端。

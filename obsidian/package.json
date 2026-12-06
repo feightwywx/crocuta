@@ -1,0 +1,14 @@
+{
+  "name": "crocuta-obsidian-sync",
+  "version": "0.1.1",
+  "private": true,
+  "scripts": {
+    "build": "esbuild src/main.js --bundle --platform=neutral --main-fields=module,main --format=cjs --target=es2021 --external:obsidian --legal-comments=eof --minify --outfile=main.js"
+  },
+  "dependencies": {
+    "mdast-util-from-markdown": "2.1.0"
+  },
+  "devDependencies": {
+    "esbuild": "0.27.7"
+  }
+}

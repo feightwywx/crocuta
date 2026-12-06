@@ -1,3 +1,4 @@
+from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Generic, TypeVar
 from uuid import UUID, uuid4
@@ -10,6 +11,10 @@ from pydantic import BaseModel
 from .hooks import Hooks, Operation
 
 Record = TypeVar("Record", bound=BaseModel)
+
+
+class CardConflict(Exception):
+    pass
 
 
 @dataclass(frozen=True)
@@ -111,7 +116,15 @@ class CardStore(Generic[Record]):
         self._check("read")
         return self._saved(self._find({"id": record_id}))
 
-    def list_ids(self, filters: dict | None = None) -> list[dict]:
+    def find_id(self, filters: dict) -> UUID | None:
+        self._check("read")
+        condition, values = self._where(filters)
+        query = sql.SQL("SELECT id FROM {} WHERE {}").format(self._table, condition)
+        with psycopg.connect(self._dsn) as conn:
+            row = conn.execute(query, values).fetchone()
+        return row[0] if row else None
+
+    def _list_rows(self, filters: dict | None = None) -> list[dict]:
         self._check("read")
         where, values = sql.SQL(""), []
         if filters:
@@ -121,13 +134,13 @@ class CardStore(Generic[Record]):
             self._columns, self._table, where, self._key
         )
         with psycopg.connect(self._dsn, row_factory=dict_row) as conn:
-            return [self._saved(row) for row in conn.execute(statement, values).fetchall()]
+            return conn.execute(statement, values).fetchall()
+
+    def list_ids(self, filters: dict | None = None) -> list[dict]:
+        return [self._saved(row) for row in self._list_rows(filters)]
 
     def list(self) -> list[Record]:
-        return [
-            self.definition.model.model_validate({name: saved[name] for name in self._fields})
-            for saved in self.list_ids()
-        ]
+        return [self._record(row) for row in self._list_rows()]
 
     def _insert(self, record: Record, record_id: UUID, conflict: bool) -> dict:
         self._check("create")
@@ -161,7 +174,7 @@ class CardStore(Generic[Record]):
         saved = self.create_or_get_id(record)
         return self.definition.model.model_validate({name: saved[name] for name in self._fields})
 
-    def _patch(self, column, key, changes: dict):
+    def _patch(self, column, key, changes: dict, matches: Callable[[Record], bool] | None = None):
         self._check("update")
         with psycopg.connect(self._dsn, row_factory=dict_row) as conn:
             row = conn.execute(sql.SQL(
@@ -169,7 +182,10 @@ class CardStore(Generic[Record]):
             ).format(self._columns, self._table, column), (key,)).fetchone()
             if row is None:
                 return None
-            data = self._record(row).model_dump()
+            current = self._record(row)
+            if matches is not None and not matches(current):
+                raise CardConflict
+            data = current.model_dump()
             data.update(changes)
             record = self.definition.model.model_validate(data)
             assignments = sql.SQL(", ").join(
@@ -179,16 +195,14 @@ class CardStore(Generic[Record]):
                 "UPDATE {} SET {} WHERE id = %s RETURNING id, {}"
             ).format(self._table, assignments, self._columns),
                 [*self._values(record), row["id"]]).fetchone()
-            return self._saved(row)
+            return row
 
-    def patch(self, key, changes: dict) -> Record | None:
-        saved = self._patch(self._key, key, changes)
-        if saved is None:
-            return None
-        return self.definition.model.model_validate({name: saved[name] for name in self._fields})
+    def patch(self, key, changes: dict, *, matches: Callable[[Record], bool] | None = None) -> Record | None:
+        row = self._patch(self._key, key, changes, matches)
+        return self._record(row) if row is not None else None
 
     def update(self, record_id: UUID, changes: dict) -> dict | None:
-        return self._patch(sql.Identifier("id"), record_id, changes)
+        return self._saved(self._patch(sql.Identifier("id"), record_id, changes))
 
     def delete(self, record_id: UUID) -> bool:
         self._check("delete")

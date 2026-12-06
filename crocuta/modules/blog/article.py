@@ -1,5 +1,6 @@
 import hashlib
 import re
+from uuid import UUID
 
 import yaml
 from pydantic import BaseModel, ConfigDict, ValidationError, field_validator
@@ -55,7 +56,10 @@ def parse_markdown(raw: bytes) -> BlogPost:
     if header is None:
         raise InvalidMarkdown("Expected YAML front matter between --- lines.")
     try:
-        metadata = BlogMetadata.model_validate(yaml.safe_load(header[1]))
+        fields = yaml.safe_load(header[1])
+        if isinstance(fields, dict):
+            fields.pop("summary", None)
+        metadata = BlogMetadata.model_validate(fields)
     except ValidationError as exc:
         errors = exc.errors(include_input=False, include_context=False, include_url=False)
         fields = ", ".join(str(error["loc"][0]) for error in errors if error["loc"])
@@ -68,10 +72,13 @@ def parse_markdown(raw: bytes) -> BlogPost:
     return BlogPost(**metadata.model_dump(), content=text[header.end():])
 
 
-def import_article(cards: CardStore[BlogRecord], slug: str, raw: bytes) -> BlogCard:
+def import_article(cards: CardStore[BlogRecord], slug: str, raw: bytes,
+                   asset_ids: list[UUID]) -> BlogCard:
     post = parse_markdown(raw)
     source_hash = hashlib.sha256(raw).hexdigest()
-    record = cards.create_or_get(BlogRecord(slug=slug, source_sha256=source_hash, **post.model_dump()))
+    record = cards.create_or_get(BlogRecord(
+        slug=slug, source_sha256=source_hash, **post.model_copy(update={"asset_ids": asset_ids}).model_dump(),
+    ))
     if record.source_sha256 != source_hash:
         raise ImportConflict("This slug was already imported from different Markdown.")
     return record.to_card()

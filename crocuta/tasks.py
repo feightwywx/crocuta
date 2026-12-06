@@ -210,33 +210,41 @@ class TaskStore:
         return updated == 1
 
 
-def _migrate_blog_route(payload: bytes) -> bytes:
+def _migrate_blog_payload(payload: bytes, directory: Path, root: Path, shared_files: list[str]) -> bytes:
     script_path = "crocuta/build_blog.py"
     old_route = b'''cards_url = f"{api_url.rstrip('/')}/blog"'''
     new_route = b'''cards_url = f"{api_url.rstrip('/')}/api/blog"'''
     try:
         with ZipFile(BytesIO(payload)) as previous:
             script = previous.read(script_path)
-            migrated = script.replace(old_route, new_route)
-            migrated = migrated.replace(
-                b"from urllib.request import urlopen",
-                b"from urllib.request import Request, urlopen",
-            )
-            migrated = migrated.replace(
-                b"with urlopen(cards_url, timeout=30) as response:",
-                b"""with urlopen(Request(cards_url, headers={"Authorization": "Bearer " + os.environ["CROCUTA_API_TOKEN"]}), timeout=30) as response:""",
-            )
-            if migrated == script:
+            names = set(previous.namelist())
+            if (b'c23bcbfad5f1307cb32874fab723a2078220ae97' in script
+                    and b'shutil.copytree(site / ".next"' in script):
+                replacements = {name: (root / name).read_bytes() for name in shared_files}
+                replacements[script_path] = (directory / script_path).read_bytes()
+            elif b"def export_content(" in script:
+                replacements = {name: (root / name).read_bytes() for name in shared_files if name not in names}
+            else:
+                migrated = script.replace(old_route, new_route)
+                migrated = migrated.replace(
+                    b"from urllib.request import urlopen",
+                    b"from urllib.request import Request, urlopen",
+                )
+                migrated = migrated.replace(
+                    b"with urlopen(cards_url, timeout=30) as response:",
+                    b"""with urlopen(Request(cards_url, headers={"Authorization": "Bearer " + os.environ["CROCUTA_API_TOKEN"]}), timeout=30) as response:""",
+                )
+                replacements = {script_path: migrated} if migrated != script else {}
+            if not replacements:
                 return payload
 
             buffer = BytesIO()
             with ZipFile(buffer, "w") as updated:
                 updated.comment = previous.comment
                 for member in previous.infolist():
-                    content = previous.read(member)
-                    if member.filename == script_path:
-                        content = migrated
-                    updated.writestr(member, content)
+                    updated.writestr(member, replacements.pop(member.filename, previous.read(member)))
+                for name, data in replacements.items():
+                    updated.writestr(name, data)
             return buffer.getvalue()
     except (BadZipFile, KeyError):
         return payload
@@ -285,7 +293,7 @@ def seed_tasks(conn: psycopg.Connection) -> None:
             payload = buffer.getvalue()
         if key == "blog-build" and row and row[0] and row[1] in (None, "dockerfile"):
             # Existing demos execute the ZIP stored in PostgreSQL.
-            payload = _migrate_blog_route(payload)
+            payload = _migrate_blog_payload(payload, directory, root, spec.get("shared_files", []))
         conn.execute(
             """
             INSERT INTO sys_task_definition (key, name, description, type, entrypoint, payload)

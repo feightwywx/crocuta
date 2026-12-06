@@ -147,6 +147,7 @@ def migrate(conn: psycopg.Connection) -> None:
                 ADD COLUMN created text,
                 ADD COLUMN modified text,
                 ADD COLUMN tags text[],
+                ADD COLUMN cover text,
                 ADD COLUMN content text;
             UPDATE blog_article SET
                 title = post->>'title',
@@ -154,6 +155,7 @@ def migrate(conn: psycopg.Connection) -> None:
                 created = post->>'created',
                 modified = post->>'modified',
                 tags = ARRAY(SELECT jsonb_array_elements_text(post->'tags')),
+                cover = post->>'cover',
                 content = post->>'content';
             ALTER TABLE blog_article
                 ALTER COLUMN title SET NOT NULL,
@@ -163,6 +165,11 @@ def migrate(conn: psycopg.Connection) -> None:
                 ALTER COLUMN content SET NOT NULL,
                 DROP COLUMN post;
         """)
+    conn.execute("""
+        ALTER TABLE IF EXISTS blog_article
+            ADD COLUMN IF NOT EXISTS cover text,
+            ADD COLUMN IF NOT EXISTS asset_ids uuid[] NOT NULL DEFAULT '{}'::uuid[]
+    """)
     migrate_article_timestamps(conn)
     migrate_comment_columns(conn)
 
