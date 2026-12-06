@@ -1,0 +1,45 @@
+name: crocuta-demo
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_USER: crocuta
+      POSTGRES_PASSWORD: crocuta-demo
+      POSTGRES_DB: crocuta
+    volumes:
+      - demo-db:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:15432:5432"
+    networks: [data, db-host]
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, crocuta, -d, crocuta]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+  app:
+    build: .
+    environment:
+      DATABASE_URL: postgresql://crocuta:crocuta-demo@db:5432/crocuta
+      CROCUTA_ADMIN_TOKEN: ${CROCUTA_ADMIN_TOKEN:?Set a random CROCUTA_ADMIN_TOKEN}
+      FORWARDED_ALLOW_IPS: ${CROCUTA_FORWARDED_ALLOW_IPS:-127.0.0.1}
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [default, data]
+    ports:
+      - "127.0.0.1:${CROCUTA_PORT:-8000}:8000"
+    healthcheck:
+      test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  demo-db:
+
+networks:
+  data:
+    internal: true
+  db-host:
+    driver: bridge
