@@ -26,7 +26,7 @@ def register(module: Module) -> None:
         table="blog_article",
         key="slug",
         columns={
-            "slug": "text", "source_sha256": "text", "title": "text",
+            "slug": "text", "title": "text",
             "category": "text", "created": "timestamptz", "modified": "timestamptz",
             "tags": "text[]", "cover": "text", "content": "text", "asset_ids": "uuid[]",
         },
@@ -43,7 +43,7 @@ def register(module: Module) -> None:
         return ids
 
     @module.http("PUT", "/{slug}/import", requires=(cards.operation("create"),),
-                 description="导入 Markdown，重复导入返回已有文章时还需要 article/read")
+                 description="导入 Markdown，重复导入需要 article/read，元数据或正文与当前文章不同时返回 409")
     def import_post(slug: Slug, markdown: Annotated[bytes, request_body("text/markdown")],
                     asset_ids: Annotated[list[UUID] | None, Query()] = None) -> BlogCard:
         try:

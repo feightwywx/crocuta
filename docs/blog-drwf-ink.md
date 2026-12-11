@@ -6,7 +6,7 @@ Crocuta 保存文章、封面路径和图片。构建任务从 Crocuta 导出 Ma
 
 1. 将图片原始字节发送到 `PUT /api/blog/assets?path=/statics/blog/YYYY/MM/filename.jpg`，请求类型使用 `application/octet-stream`。响应返回图片 UUID 和站内路径。同路径同内容可重复上传。同路径内容不同返回 `409`。
 2. 将 UTF-8 Markdown 发送到 `PUT /api/blog/{slug}/import`，请求类型使用 `text/markdown`。通过重复的 `asset_ids` 查询参数关联图片。封面用 YAML 的 `cover` 字段，正文使用站内图片路径。封面和正文引用同一张图片时提供同一个 ID 即可。
-3. 已导入文章可用 `PUT /api/blog/{slug}/assets` 替换资源清单。请求体是 UUID 数组。导入仍按源文件哈希判断重复导入和冲突。
+3. 已导入文章可用 `PUT /api/blog/{slug}/assets` 替换资源清单。请求体是 UUID 数组。重复导入同一 slug 时，比较解析后的文章元数据和正文。与当前记录相同则返回已有文章，不同则返回 `409`。已关联的图片 ID 不参与比较，也不会被重复导入覆盖。
 
 文章的 `asset_ids` 是 PostgreSQL 的 `uuid[]`。图片保存在 `blog_assets`，其中 `path` 唯一，`data` 使用 `bytea`。Astro 根据正文中第一个 `<!--more-->` 或 `<!-- more -->` 标记生成列表摘要。
 

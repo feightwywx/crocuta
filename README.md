@@ -36,7 +36,7 @@ $change = @{ title = 'Crocuta demo - updated title' } | ConvertTo-Json
 Invoke-RestMethod -Method Patch -Uri "$api/api/blog/33" -Headers $headers -ContentType 'application/json' -Body $change
 ```
 
-同一文件可重复导入，已编辑的卡片会保留。相同 slug 的原始 Markdown 如果有变化，接口返回 `409`，由用户决定如何处理。
+重复导入同一 slug 时，解析出的文章元数据和正文与当前记录相同则返回已有文章。若内容不同（包括导入后已编辑的情况），接口返回 `409`，保留当前记录。
 
 ## 运行博客构建 Task
 

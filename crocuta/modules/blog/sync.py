@@ -88,8 +88,7 @@ def register_sync(module: Module, articles: CardStore[BlogRecord], assets: CardS
                     raise http_error(422, str(exc)) from exc
                 ids = resource_ids(post, assets, required=True)
                 if adding:
-                    requested = BlogRecord(slug=slug, source_sha256=revision(data),
-                                           **post.model_copy(update={"asset_ids": ids}).model_dump())
+                    requested = BlogRecord(slug=slug, asset_ids=ids, **post.model_dump(exclude={"asset_ids"}))
                     saved = articles.create_or_get(requested)
                     if markdown_bytes(saved) != markdown_bytes(requested):
                         raise CardConflict

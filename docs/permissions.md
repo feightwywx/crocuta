@@ -73,7 +73,7 @@ Invoke-RestMethod "$api/api/sys_permission/me" -Headers $application
 | --- | --- |
 | `sys_app_registry` | `id uuid`、`name text`、`enabled boolean`、`credential_hash text` |
 | `sys_app_permission` | `id uuid`、`app_id uuid`、`module_id text`、`kind text`、`resource text`、`action text` |
-| `blog_article` | `id uuid`、`slug text`、`source_sha256 text`、`title text`、`category text`、`created timestamptz`、`modified timestamptz`、`tags text[]`、`content text` |
+| `blog_article` | `id uuid`、`slug text`、`title text`、`category text`、`created timestamptz`、`modified timestamptz`、`tags text[]`、`cover text`、`content text`、`asset_ids uuid[]` |
 | `blog_comment` | `id uuid`、`post_slug text`、`parent_id uuid`、`display_name text`、`email text`、`website text`、`body text`、`created timestamptz`、`modified timestamptz` |
 
 博客文章和评论的时间点存为 PostgreSQL 的 `timestamptz`，API 以 UTC 返回。评论 API 以 `created` 返回创建时间。两张表的 `modified` 均可为空。旧文章时间、日期输入及无时区的文章输入按 UTC+08:00 解释，只给日期时取当地零点。Markdown 导出沿用站点的 UTC+08:00 日期格式。
@@ -112,7 +112,7 @@ Invoke-RestMethod "$api/api/sys_permission/me" -Headers $application
 
 更新在事务内锁定记录并校验修改结果。失败会回滚。数据库已有表直接使用，缺表时执行 `CREATE TABLE IF NOT EXISTS`。
 
-升级时先停止旧版 API 和执行器并备份数据库。新版 API 启动时在同一个事务内原地改名、拆分旧版 JSON 列、转换旧版博客日期并初始化存储。也可在启动前用新版 app 镜像运行 `python -m crocuta.migrations.flat_cards`，单独执行表名和卡片数据迁移。迁移可重复执行。若新旧表名同时存在，迁移会回滚并报告冲突的表。
+升级时先停止旧版 API 和执行器并备份数据库。新版 API 启动时在同一个事务内原地改名、拆分旧版 JSON 列、转换旧版博客日期、删除 `blog_article.source_sha256` 列并初始化存储。也可在启动前用新版 app 镜像运行 `python -m crocuta.migrations.flat_cards`，单独执行表名和卡片数据迁移。迁移可重复执行。若新旧表名同时存在，迁移会回滚并报告冲突的表。
 
 ## 钩子
 

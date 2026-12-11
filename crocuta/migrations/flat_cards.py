@@ -167,6 +167,7 @@ def migrate(conn: psycopg.Connection) -> None:
         """)
     conn.execute("""
         ALTER TABLE IF EXISTS blog_article
+            DROP COLUMN IF EXISTS source_sha256,
             ADD COLUMN IF NOT EXISTS cover text,
             ADD COLUMN IF NOT EXISTS asset_ids uuid[] NOT NULL DEFAULT '{}'::uuid[]
     """)

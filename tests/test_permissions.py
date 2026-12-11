@@ -100,7 +100,9 @@ class PermissionsTest(unittest.TestCase):
         self.assertEqual(self.request(comments_url, self.admin), [comment])
         self.request(f"/api/blog/{slug}/import", w, "PUT", article, 403, raw=True)
         self.grant(self.writer, "card", "article", "read")
-        self.request(f"/api/blog/{slug}/import", w, "PUT", article, raw=True)
+        same = article.replace(b"title: Permission fixture", b"title: 'Permission fixture'")
+        self.assertEqual(self.request(f"/api/blog/{slug}/import", w, "PUT", same, raw=True), imported)
+        self.request(f"/api/blog/{slug}/import", w, "PUT", article + b"Changed.", 409, raw=True)
 
         self.grant(self.reader, "http", "get_post")
         self.grant(self.reader, "http", "export_post")
@@ -124,6 +126,8 @@ class PermissionsTest(unittest.TestCase):
 
         update_grant = self.grant(self.writer, "card", "article", "update")
         before = self.request(card_url, w)
+        self.assertNotIn("source_sha256", before)
+        self.request(card_url, w, "PATCH", {"source_sha256": "obsolete"}, 422)
         self.request(card_url, w, "PATCH", {"created": "invalid-date"}, 422)
         self.assertEqual(before, self.request(card_url, w))
         dated = self.request(card_url, w, "PATCH", {"modified": "2026-12-06T01:23:45Z"})
@@ -131,6 +135,8 @@ class PermissionsTest(unittest.TestCase):
         self.request("/api/blog/" + slug, w, "PATCH", {"title": "Denied HTTP"}, 403)
         self.grant(self.writer, "http", "update_title")
         self.request("/api/blog/" + slug, w, "PATCH", {"title": "Authorized title"})
+        self.request(f"/api/blog/{slug}/import", w, "PUT", article, 409, raw=True)
+        self.assertEqual(self.request(card_url, w)["title"], "Authorized title")
 
         # A forged management grant still cannot turn a normal app into an administrator.
         self.grant(self.writer, "http", "grant_access", module="sys_permission")

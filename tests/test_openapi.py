@@ -48,6 +48,8 @@ class OpenAPIContractTest(unittest.TestCase):
         self.assertEqual(result["properties"]["id"]["format"], "uuid")
         self.assertIn("title", result["properties"])
         self.assertNotIn("data", result["properties"])
+        for schema in (create, patch, result):
+            self.assertNotIn("source_sha256", schema["properties"])
         own = resolve(paths["/api/sys_permission/me"]["get"]["responses"]["200"]["content"]["application/json"]["schema"])
         grants = resolve(own["properties"]["permissions"]["items"])
         self.assertTrue({"id", "app_id", "module_id", "kind", "resource", "action"} <= grants["properties"].keys())

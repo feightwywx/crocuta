@@ -1,4 +1,3 @@
-import hashlib
 import re
 from uuid import UUID
 
@@ -22,11 +21,10 @@ class ImportConflict(ValueError):
 
 class BlogRecord(BlogPost):
     slug: str
-    source_sha256: str
 
     def to_card(self) -> BlogCard:
         return BlogCard(
-            **self.model_dump(exclude={"source_sha256"}),
+            **self.model_dump(),
             source_repo=SOURCE_REPO,
             source_path=f"blog/{self.slug}.md",
         )
@@ -74,11 +72,8 @@ def parse_markdown(raw: bytes) -> BlogPost:
 
 def import_article(cards: CardStore[BlogRecord], slug: str, raw: bytes,
                    asset_ids: list[UUID]) -> BlogCard:
-    post = parse_markdown(raw)
-    source_hash = hashlib.sha256(raw).hexdigest()
-    record = cards.create_or_get(BlogRecord(
-        slug=slug, source_sha256=source_hash, **post.model_copy(update={"asset_ids": asset_ids}).model_dump(),
-    ))
-    if record.source_sha256 != source_hash:
-        raise ImportConflict("This slug was already imported from different Markdown.")
+    fields = parse_markdown(raw).model_dump(exclude={"asset_ids"})
+    record = cards.create_or_get(BlogRecord(slug=slug, asset_ids=asset_ids, **fields))
+    if record.model_dump(exclude={"slug", "asset_ids"}) != fields:
+        raise ImportConflict("The imported Markdown differs from the current article.")
     return record.to_card()

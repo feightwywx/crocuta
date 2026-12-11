@@ -2,6 +2,7 @@
 import json
 import os
 import unittest
+from uuid import uuid4
 
 import psycopg
 from psycopg import sql
@@ -41,6 +42,9 @@ def snapshot(conn):
             if table == "blog_article":
                 if "post" in row:
                     row.update(row.pop("post"))
+                row.pop("source_sha256", None)
+                row.setdefault("cover", None)
+                row.setdefault("asset_ids", [])
             if table == "blog_comment" and "created_at" in row:
                 row["created"] = row.pop("created_at")
             if table == "blog_comment":
@@ -62,6 +66,24 @@ def snapshot(conn):
 
 @unittest.skipUnless(os.environ.get("CROCUTA_TEST_DATABASE_URL"), "Set an isolated test database.")
 class FlatMigrationTest(unittest.TestCase):
+    def test_removes_only_article_hash(self):
+        with psycopg.connect(os.environ["CROCUTA_TEST_DATABASE_URL"]) as conn, conn.transaction(force_rollback=True):
+            schema = sql.Identifier("article_" + uuid4().hex)
+            conn.execute(sql.SQL("CREATE SCHEMA {}").format(schema))
+            conn.execute(sql.SQL("SET LOCAL search_path TO {}").format(schema))
+            conn.execute("""
+                CREATE TABLE blog_article (
+                    id uuid PRIMARY KEY, slug text UNIQUE, source_sha256 text NOT NULL,
+                    title text, content text, cover text, asset_ids uuid[] NOT NULL
+                );
+                INSERT INTO blog_article VALUES
+                    (gen_random_uuid(), '71', repeat('a', 64), 'Title', 'Body', '/cover.jpg', ARRAY[gen_random_uuid()]);
+            """)
+            expected = conn.execute("SELECT to_jsonb(a) - 'source_sha256' FROM blog_article a").fetchone()
+            for _ in range(2):
+                migrate(conn)
+                self.assertEqual(conn.execute("SELECT to_jsonb(a) FROM blog_article a").fetchone(), expected)
+
     def test_migration_preserves_records_and_is_repeatable(self):
         with psycopg.connect(os.environ["CROCUTA_TEST_DATABASE_URL"]) as conn:
             conn.execute("SET LOCAL TIME ZONE 'America/New_York'")
@@ -77,7 +99,7 @@ class FlatMigrationTest(unittest.TestCase):
                 SELECT table_name, column_name FROM information_schema.columns
                 WHERE table_schema = current_schema()
                   AND table_name IN ('sys_app_registry', 'sys_app_permission', 'blog_article')
-                  AND column_name IN ('data', 'post', 'key')
+                  AND column_name IN ('data', 'post', 'key', 'source_sha256')
             """).fetchall()
             self.assertEqual(packed, [])
             blog_timestamps = conn.execute("""
