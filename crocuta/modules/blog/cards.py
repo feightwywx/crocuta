@@ -1,7 +1,7 @@
 """Blog card models and their Markdown export format."""
 
 from datetime import UTC, date, datetime, time, timedelta, timezone
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 import yaml
@@ -30,6 +30,12 @@ def parse_blog_timestamp(value: str | date) -> datetime:
 BlogTimestamp = Annotated[datetime, BeforeValidator(parse_blog_timestamp)]
 
 
+class PreferredStyle(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    font: Literal["sans", "serif"]
+
+
 class BlogMetadata(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -39,6 +45,8 @@ class BlogMetadata(BaseModel):
     modified: BlogTimestamp | None = None
     tags: list[str]
     cover: CoverPath | None = None
+    is_publish: bool = True
+    preferred_style: PreferredStyle | None = None
 
 
 class BlogPost(BlogMetadata):
@@ -53,7 +61,7 @@ class BlogCard(BlogPost):
 
 
 def export_markdown(card: BlogCard) -> str:
-    fields = card.model_dump(include=set(BlogMetadata.model_fields), exclude_none=True)
+    fields = card.model_dump(include=set(BlogMetadata.model_fields), exclude_defaults=True)
     for name in ("created", "modified"):
         if name in fields:
             local = fields[name].astimezone(BLOG_TIMEZONE)

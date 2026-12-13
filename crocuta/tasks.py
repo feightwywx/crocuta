@@ -4,7 +4,7 @@ from io import BytesIO
 from pathlib import Path
 from typing import Annotated, Literal
 from uuid import UUID, uuid4
-from zipfile import BadZipFile, ZIP_DEFLATED, ZipFile
+from zipfile import ZIP_DEFLATED, ZipFile
 
 import psycopg
 from psycopg.rows import dict_row
@@ -69,30 +69,6 @@ class TaskStore:
                 payload bytea
             )
             """)
-        old_entrypoint = conn.execute("""
-            SELECT data_type FROM information_schema.columns
-            WHERE table_schema = current_schema() AND table_name = 'sys_task_definition'
-                AND column_name = 'entrypoint'
-            """).fetchone()
-        if old_entrypoint and old_entrypoint[0] == "text":
-            conn.execute("""
-                ALTER TABLE sys_task_definition ALTER COLUMN entrypoint TYPE jsonb USING
-                    CASE
-                        WHEN entrypoint IS NULL THEN NULL
-                        WHEN entrypoint LIKE '%.py' THEN
-                            jsonb_build_array('python', '-m', replace(left(entrypoint, -3), '/', '.'))
-                        ELSE jsonb_build_array(entrypoint)
-                    END
-                """)
-        conn.execute("""
-            ALTER TABLE sys_task_definition
-                ADD COLUMN IF NOT EXISTS payload bytea,
-                ADD COLUMN IF NOT EXISTS type text CHECK (type IN ('dockerfile', 'command')),
-                ADD COLUMN IF NOT EXISTS entrypoint jsonb,
-                DROP COLUMN IF EXISTS dockerfile,
-                DROP COLUMN IF EXISTS build_target,
-                DROP COLUMN IF EXISTS handler
-            """)
         conn.execute("""
             CREATE TABLE IF NOT EXISTS sys_task_run (
                 id uuid PRIMARY KEY,
@@ -106,49 +82,11 @@ class TaskStore:
                     CHECK (status IN ('queued', 'running', 'succeeded', 'failed'))
             )
             """)
-        has_id = conn.execute("""
-            SELECT 1 FROM information_schema.columns
-            WHERE table_schema = current_schema() AND table_name = 'sys_task_definition' AND column_name = 'id'
-            """).fetchone()
-        if not has_id:
-            conn.execute("""
-                ALTER TABLE sys_task_run
-                    DROP CONSTRAINT IF EXISTS task_runs_task_key_fkey,
-                    DROP CONSTRAINT IF EXISTS sys_task_run_task_key_fkey
-                """)
-            conn.execute("""
-                ALTER TABLE sys_task_definition
-                    ADD COLUMN id uuid DEFAULT gen_random_uuid(),
-                    ALTER COLUMN key SET NOT NULL,
-                    ADD CONSTRAINT sys_task_definition_key_key UNIQUE (key),
-                    DROP CONSTRAINT IF EXISTS task_definitions_pkey,
-                    DROP CONSTRAINT IF EXISTS sys_task_definition_pkey,
-                    ADD CONSTRAINT sys_task_definition_pkey PRIMARY KEY (id)
-                """)
-            conn.execute("""
-                ALTER TABLE sys_task_run ADD CONSTRAINT sys_task_run_task_key_fkey
-                    FOREIGN KEY (task_key) REFERENCES sys_task_definition (key)
-                """)
-        old_status_check = conn.execute("""
-            SELECT 1 FROM pg_constraint
-            WHERE conrelid = 'sys_task_run'::regclass AND conname = 'task_runs_status_check'
-            """).fetchone()
-        if old_status_check:
-            conn.execute("""
-                ALTER TABLE sys_task_run DROP CONSTRAINT task_runs_status_check,
-                ADD CONSTRAINT sys_task_run_state_check
-                    CHECK (status IN ('queued', 'running', 'succeeded', 'failed'))
-                """)
-        conn.execute("DROP INDEX IF EXISTS one_active_run_per_task")
         conn.execute("""
             CREATE UNIQUE INDEX IF NOT EXISTS one_inflight_run_per_task
             ON sys_task_run (task_key) WHERE status IN ('queued', 'running')
             """)
         seed_tasks(conn)
-        conn.execute("""
-            UPDATE sys_task_definition SET entrypoint = NULL
-            WHERE type = 'dockerfile' AND entrypoint IS NOT NULL
-            """)
         conn.execute("""
             UPDATE sys_task_run SET status = 'failed', finished_at = now(),
                 error = 'Crocuta restarted before recording the task result.'
@@ -210,105 +148,36 @@ class TaskStore:
         return updated == 1
 
 
-def _migrate_blog_payload(payload: bytes, directory: Path, root: Path, shared_files: list[str]) -> bytes:
-    script_path = "crocuta/build_blog.py"
-    old_route = b'''cards_url = f"{api_url.rstrip('/')}/blog"'''
-    new_route = b'''cards_url = f"{api_url.rstrip('/')}/api/blog"'''
-    try:
-        with ZipFile(BytesIO(payload)) as previous:
-            script = previous.read(script_path)
-            names = set(previous.namelist())
-            if (b'c23bcbfad5f1307cb32874fab723a2078220ae97' in script
-                    and b'shutil.copytree(site / ".next"' in script):
-                replacements = {name: (root / name).read_bytes() for name in shared_files}
-                replacements[script_path] = (directory / script_path).read_bytes()
-            elif b"def export_content(" in script:
-                replacements = {name: (root / name).read_bytes() for name in shared_files if name not in names}
-            else:
-                migrated = script.replace(old_route, new_route)
-                migrated = migrated.replace(
-                    b"from urllib.request import urlopen",
-                    b"from urllib.request import Request, urlopen",
-                )
-                migrated = migrated.replace(
-                    b"with urlopen(cards_url, timeout=30) as response:",
-                    b"""with urlopen(Request(cards_url, headers={"Authorization": "Bearer " + os.environ["CROCUTA_API_TOKEN"]}), timeout=30) as response:""",
-                )
-                replacements = {script_path: migrated} if migrated != script else {}
-            if not replacements:
-                return payload
-
-            buffer = BytesIO()
-            with ZipFile(buffer, "w") as updated:
-                updated.comment = previous.comment
-                for member in previous.infolist():
-                    updated.writestr(member, replacements.pop(member.filename, previous.read(member)))
-                for name, data in replacements.items():
-                    updated.writestr(name, data)
-            return buffer.getvalue()
-    except (BadZipFile, KeyError):
-        return payload
-
-
 def seed_tasks(conn: psycopg.Connection) -> None:
     root = Path(__file__).resolve().parents[1]
     for manifest in sorted((root / "task_payloads").glob("*/task.json")):
         directory = manifest.parent
         key = directory.name
+        if conn.execute("SELECT 1 FROM sys_task_definition WHERE key = %s", (key,)).fetchone():
+            continue
+
         spec = json.loads(manifest.read_text(encoding="utf-8"))
         definition = TaskDefinition.model_validate({"key": key, **spec})
-        row = conn.execute(
-            "SELECT payload, type, entrypoint FROM sys_task_definition WHERE key = %s FOR UPDATE", (key,)
-        ).fetchone()
-        payload = row[0] if row else None
-        legacy_files = {}
-        if payload and (row[1] or definition.type) == "dockerfile" and (row[1] is None or row[2] is not None):
-            with ZipFile(BytesIO(payload)) as previous:
-                has_recipe = "Dockerfile" in previous.namelist()
-                seed_recipe = (directory / "Dockerfile").read_bytes()
-                # One demo version stored the launch command only in the database.
-                previous_seed = [line for line in seed_recipe.splitlines() if not line.startswith(b"ENTRYPOINT ")]
-                restore_recipe = has_recipe and previous.read("Dockerfile").splitlines() == previous_seed
-                if (row[1] is None and not has_recipe) or restore_recipe:
-                    legacy_files = {
-                        member.filename: previous.read(member)
-                        for member in previous.infolist() if not member.is_dir()
-                    }
-                    if restore_recipe:
-                        legacy_files["Dockerfile"] = seed_recipe
-                    payload = None
-        if not payload:
-            files = {
-                path.relative_to(directory).as_posix(): path.read_bytes()
-                for path in directory.rglob("*")
-                if path.is_file() and "__pycache__" not in path.parts
-            }
-            for name in spec.get("shared_files", []):
-                files[name] = (root / name).read_bytes()
-            files.update(legacy_files)
-            buffer = BytesIO()
-            with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
-                for name, data in sorted(files.items()):
-                    archive.writestr(name, data)
-            payload = buffer.getvalue()
-        if key == "blog-build" and row and row[0] and row[1] in (None, "dockerfile"):
-            # Existing demos execute the ZIP stored in PostgreSQL.
-            payload = _migrate_blog_payload(payload, directory, root, spec.get("shared_files", []))
+        files = {
+            path.relative_to(directory).as_posix(): path.read_bytes()
+            for path in directory.rglob("*")
+            if path.is_file() and "__pycache__" not in path.parts
+        }
+        for name in spec.get("shared_files", []):
+            files[name] = (root / name).read_bytes()
+        buffer = BytesIO()
+        with ZipFile(buffer, "w", compression=ZIP_DEFLATED) as archive:
+            for name, data in sorted(files.items()):
+                archive.writestr(name, data)
         conn.execute(
             """
             INSERT INTO sys_task_definition (key, name, description, type, entrypoint, payload)
             VALUES (%s, %s, %s, %s, %s, %s)
-            ON CONFLICT (key) DO UPDATE SET
-                type = COALESCE(sys_task_definition.type, EXCLUDED.type),
-                entrypoint = COALESCE(sys_task_definition.entrypoint, EXCLUDED.entrypoint),
-                payload = EXCLUDED.payload
-            WHERE sys_task_definition.type IS NULL
-                OR (sys_task_definition.entrypoint IS NULL AND EXCLUDED.entrypoint IS NOT NULL)
-                OR sys_task_definition.payload IS DISTINCT FROM EXCLUDED.payload
+            ON CONFLICT (key) DO NOTHING
             """,
             (
                 key, definition.name, definition.description, definition.type,
                 Jsonb(definition.entrypoint) if definition.entrypoint is not None else None,
-                payload,
+                buffer.getvalue(),
             ),
         )

@@ -11,7 +11,6 @@ from fastapi import FastAPI, HTTPException, Response
 from starlette.concurrency import run_in_threadpool
 
 from .hooks import Hooks, Operation
-from .migrations.flat_cards import migrate
 from .module import Module
 from .tasks import RunResult, TaskDefinition, TaskRun, TaskStore
 from .web import ApplicationAuth, PermissionMCP, guarded, install_card_routes, install_errors
@@ -42,7 +41,7 @@ logger = logging.getLogger(__name__)
 
 def initialize_storage() -> None:
     with psycopg.connect(dsn) as conn:
-        migrate(conn)
+        conn.execute("SELECT pg_advisory_xact_lock(hashtext('crocuta.storage'), hashtext(current_schema()))")
         for module in modules.values():
             logger.info("Initializing module %s", module.name)
             module.initialize_cards(conn)

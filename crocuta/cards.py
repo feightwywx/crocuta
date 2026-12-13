@@ -6,6 +6,7 @@ from uuid import UUID, uuid4
 import psycopg
 from psycopg import sql
 from psycopg.rows import dict_row
+from psycopg.types.json import Jsonb
 from pydantic import BaseModel
 
 from .hooks import Hooks, Operation
@@ -86,7 +87,10 @@ class CardStore(Generic[Record]):
 
     def _values(self, record: Record) -> list:
         data = record.model_dump()
-        return [data[name] for name in self._fields]
+        return [
+            Jsonb(data[name]) if kind == "jsonb" and data[name] is not None else data[name]
+            for name, kind in self.definition.columns.items()
+        ]
 
     def _where(self, filters: dict) -> tuple:
         condition = sql.SQL(" AND ").join(

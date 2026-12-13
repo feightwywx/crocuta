@@ -1,4 +1,7 @@
-param([switch]$Once)
+param(
+    [switch]$Once,
+    [string]$BlogPublishRoot
+)
 
 $ErrorActionPreference = 'Stop'
 Set-Location -LiteralPath (Split-Path -Parent $PSScriptRoot)
@@ -25,11 +28,11 @@ $lock = [IO.File]::Open((Join-Path $state 'task-runner.lock'), 'OpenOrCreate', '
 $runnerToken = $env:CROCUTA_RUNNER_TOKEN
 if (!$runnerToken) { throw 'Set CROCUTA_RUNNER_TOKEN to an authorized runner application credential.' }
 
-function Invoke-RunnerRequest([string]$Path, [string]$Body) {
+function Invoke-RunnerRequest([string]$Path, [string]$Body, [string]$Method = 'Post') {
     for ($attempt = 0; $attempt -lt 2; $attempt++) {
         $parameters = @{
             Uri = "$api$Path"
-            Method = 'Post'
+            Method = $Method
             Headers = @{ Authorization = "Bearer $script:runnerToken" }
             TimeoutSec = 8
             SkipHttpErrorCheck = $true
@@ -142,6 +145,7 @@ try {
         try {
             $claim = Invoke-RunnerRequest '/_runner/claim'
             if ($claim.StatusCode -eq 204) {
+                if ($Once) { break }
                 Start-Sleep -Seconds 2
                 continue
             }
@@ -161,7 +165,20 @@ try {
                         if ($argument -isnot [string]) { throw 'Task entrypoint arguments must be strings.' }
                     }
                 }
-                $result = @{ artifact = Invoke-TaskPayload $id ($claim.RawContentStream.ToArray()) $type $entrypoint }
+                $publish = $false
+                if ($BlogPublishRoot) {
+                    $run = Invoke-RunnerRequest -Path "/task-runs/$id" -Method Get
+                    if ($run.StatusCode -ne 200) {
+                        throw "Could not identify task $id for publishing (HTTP $($run.StatusCode))."
+                    }
+                    $publish = ($run.Content | ConvertFrom-Json).task_key -eq 'blog-build'
+                }
+                $artifact = Invoke-TaskPayload $id ($claim.RawContentStream.ToArray()) $type $entrypoint
+                if ($publish) {
+                    & python3 (Join-Path $PSScriptRoot 'publish-blog.py') $BlogPublishRoot (Join-Path $artifact 'dist') "$id"
+                    if ($LASTEXITCODE -ne 0) { throw "Could not publish the blog for task $id. See the runner log." }
+                }
+                $result = @{ artifact = $artifact }
             } catch {
                 $result = @{ error = $_.Exception.Message }
             }

@@ -1,57 +1,56 @@
-# Crocuta 博客 Demo
+# Crocuta
 
-用 Docker Compose 启动 FastAPI 和 PostgreSQL。中台 API 只监听本机，测试库数据保存在 Compose 数据卷中。管理凭证、普通应用授权和执行器配置见 [应用与权限](docs/permissions.md)。
+![crocuta_logo](/assets/crocuta_with_text.svg)
+
+Crocuta 是一个个人数据中台（Personal Data Hub）。
+
+个人数据分散在文件、应用和外部服务中。一次查询或产出往往需要手动收集、整理，再交给另一个工具。Crocuta 希望串起“聚合 → 处理 → 产出与分发”，让整理后的数据可以持续复用。
+
+## 设计目标
+
+原则：个人使用、开源和低开销。
+
+Crocuta 设计上面向类似下面的场景：
+
+- 博文：提交 Markdown 后，接入处理和部署发布流程。
+- 创作：围绕个人项目管理创作资源。
+- 个人记录：汇聚财务、健康等数据，支持查询和分析。
+- 家庭资产：家庭资产与物品耗用管理。
+
+## 概念
+
+| 概念 | 作用 | 示例 |
+| --- | --- | --- |
+| Module（模块） | 在一个 Python 包中组织卡片定义和业务回调，声明 HTTP API 与 MCP 工具 | blog |
+| Card Definition（卡片定义） | 声明 Pydantic 模型及其对应的存储表、业务键和数据列 | 博文映射到 `blog_article`，以 `slug` 查询 |
+| Card（卡片） | 一条具体的数据记录 | 一篇博文、一笔个人记录 |
+| Adapter（数据适配器） | 将外部数据汇聚为特定定义的卡片 | 从来源读取 Markdown 并整理为博文卡片 |
+| Hook（钩子） | 让模块在特定时机执行自定义逻辑 | 读取博文前检查应用权限 |
+| Task（任务） | 通过中台 API 手动触发，由执行器运行并回报结果 | 构建博客站点 |
+
+## 架构
+
+![Crocuta 项目架构图](/assets/architecture.svg)
+
+## 快速开始
+
+安装并启动 Docker，确保 Docker Compose 可用，本机端口 `4642`（Crocuta）和 `15432`（PostgreSQL）空闲。
+
+### 数据库连接
+
+默认使用自带的 PostgreSQL 17，首次启动自动建库建表，无需手动填写连接信息。
+
+- **从本机连接**时，在数据库客户端中填写地址 `127.0.0.1`、端口 `15432`，数据库名和用户名均为 `crocuta`，默认密码为 `crocuta-demo`。
+- **自定义初始密码**时，在首次启动前修改 `compose.yaml` 中的 `services.db.environment.POSTGRES_PASSWORD`，并同步更新下方 `DATABASE_URL` 中的密码。
+- **使用已有数据库**时，在 [compose.yaml](compose.yaml) 的 `services.app.environment.DATABASE_URL` 中填写 `postgresql://用户名:密码@数据库IP:端口/数据库名`。默认的 `db:5432` 是容器间使用的地址。
+
+### 管理凭证与启动
+
+在项目根目录的 `.env` 文件中添加一行 `CROCUTA_ADMIN_TOKEN=你的随机凭证`（至少 32 个字符）。也可以在 PowerShell 7.2 或更高版本中用下面的第一行临时生成凭证。已配置 `.env` 时只执行第二行。
 
 ```powershell
 $env:CROCUTA_ADMIN_TOKEN = [Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32))
 docker compose up -d --build --wait
 ```
 
-浏览器打开 `http://127.0.0.1:8000/docs`，通过 Authorize 输入凭证。如果 8000 已被占用，可以先设置 `$env:CROCUTA_PORT = '8001'`，并替换下面命令里的端口。保存管理凭证供后续启动复用。
-
-## 应用接入
-
-1. 管理员调用 `POST /api/sys_3rdapplist/apps`，提交 `{"name":"我的应用"}`，取得应用 `id` 和 `credential`。凭证只返回一次，请妥善保存。
-2. 应用每次请求携带 `Authorization: Bearer <credential>`。在 Swagger 中通过 Authorize 填入该凭证。
-3. 调用 `GET /api/sys_permission/resources` 查看可申请的权限及依赖，调用 `GET /api/sys_permission/me` 查看自己已获得的授权。
-4. 管理员通过 `POST /api/sys_permission/grants` 授权后，应用即可调用对应能力。自定义 API、MCP 的调用权限与内部 Card 读写权限需要一并授予。授权字段和示例见 [应用与权限](docs/permissions.md)。
-
-## 导入和修改
-
-以下命令把 `drwf.ink` 克隆到 `.demo/site`，从中取 `blog/33.md` 作为导入样本。
-
-```powershell
-New-Item -ItemType Directory -Path .demo -Force | Out-Null
-if (!(Test-Path .demo/site)) {
-    git clone https://github.com/feightwywx/drwf.ink.git .demo/site
-}
-if (!(Test-Path .demo/33-original.md)) {
-    Copy-Item .demo/site/blog/33.md .demo/33-original.md
-}
-$api = 'http://127.0.0.1:8000'
-$headers = @{ Authorization = "Bearer $env:CROCUTA_ADMIN_TOKEN" }
-curl.exe --fail-with-body -X PUT -H "Authorization: Bearer $env:CROCUTA_ADMIN_TOKEN" -H 'Content-Type: text/markdown' --data-binary '@.demo/33-original.md' "$api/api/blog/33/import"
-
-$change = @{ title = 'Crocuta demo - updated title' } | ConvertTo-Json
-Invoke-RestMethod -Method Patch -Uri "$api/api/blog/33" -Headers $headers -ContentType 'application/json' -Body $change
-```
-
-重复导入同一 slug 时，解析出的文章元数据和正文与当前记录相同则返回已有文章。若内容不同（包括导入后已编辑的情况），接口返回 `409`，保留当前记录。
-
-## 运行博客构建 Task
-
-先按 [应用与权限](docs/permissions.md) 创建执行器和博客读取应用，在另一个终端设置两份应用凭证并启动 `scripts/task-runner.ps1`，再触发任务。
-
-```powershell
-$api = 'http://127.0.0.1:8000'
-$headers = @{ Authorization = "Bearer $env:CROCUTA_ADMIN_TOKEN" }
-Invoke-RestMethod "$api/tasks" -Headers $headers
-$run = Invoke-RestMethod -Method Post -Uri "$api/tasks/blog-build/runs" -Headers $headers
-Invoke-RestMethod "$api/task-runs/$($run.id)" -Headers $headers
-```
-
-等状态变为 `succeeded` 后，打开 `artifact` 指向的产物目录，博客页面在其中的 `dist/`。任务定义、两种执行类型和状态规则见 [Task 行为](docs/tasks.md)。
-
-MCP 客户端通过 Authorization 请求头携带应用凭证，用 Streamable HTTP 连接 `http://127.0.0.1:8000/mcp`，调用 `read_blog_post`，参数 `slug` 填 `33`。该应用需要工具调用权限和博文读取权限。
-
-用 `docker compose down` 停止 demo，数据卷可在下次启动时继续使用。设计见 [首个博客输出方案](docs/blog-drwf-ink.md)。
+启动后打开[http://127.0.0.1:4642/docs](http://127.0.0.1:4642/docs)，点击 **Authorize**，填入 `CROCUTA_ADMIN_TOKEN` 的值。若用 PowerShell 生成，请在同一终端运行 `$env:CROCUTA_ADMIN_TOKEN` 查看并保存，供后续启动复用。

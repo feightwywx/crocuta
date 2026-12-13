@@ -13,7 +13,7 @@ from pydantic import TypeAdapter
 
 from .modules.blog.cards import ASSET_PATH_PATTERN, SLUG_PATTERN, BlogCard, export_markdown
 
-SITE_REVISION = "74ccb15956b97739a92277cfe6c24db5c17841cb"
+SITE_REVISION = "ad6e38778227eca397fb1821db7e168fabd25513"
 SITE_ARCHIVE = f"https://codeload.github.com/feightwywx/drwf.ink/tar.gz/{SITE_REVISION}"
 
 
@@ -21,6 +21,7 @@ def export_content(site: Path, cards: list[BlogCard], api_url: str, headers: dic
     blog = site / "blog"
     for source in blog.glob("*.md"):
         source.unlink()
+    cards = [card for card in cards if card.is_publish]
     for card in cards:
         if not re.fullmatch(SLUG_PATTERN, card.slug):
             raise ValueError(f"Invalid blog slug: {card.slug!r}")
@@ -59,9 +60,9 @@ def build_blog(api_url: str, output: Path) -> None:
                 archive.extractall(root, filter="data")
         site = root / f"drwf.ink-{SITE_REVISION}"
 
-        legacy_images = site / "public" / "usr" / "uploads"
-        if legacy_images.is_dir():
-            shutil.rmtree(legacy_images)
+        bundled_images = site / "public" / "statics" / "blog"
+        if bundled_images.is_dir():
+            shutil.rmtree(bundled_images)
         export_content(site, cards, api_url, headers)
 
         env = {**os.environ, "ASTRO_TELEMETRY_DISABLED": "1"}

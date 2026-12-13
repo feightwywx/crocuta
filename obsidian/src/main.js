@@ -3,6 +3,8 @@ const { IMAGE, legacyMarkdownForServer, markdownBeforeReferenceCleanup, markdown
 
 const ARTICLE = /^[A-Za-z0-9][A-Za-z0-9_-]{0,127}\.md$/;
 const VALID_REVISION = /^[0-9a-f]{64}$/;
+const RUN_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const SYNC_FILES = "/api/blog/obsidian/files";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const DEFAULTS = { server: "http://127.0.0.1:8000", secret: "", auto: false, baseline: {} };
@@ -39,27 +41,31 @@ function endpoint(server) {
 
 class CrocutaClient {
     constructor(origin, secret) {
-        this.url = origin + "/api/blog/obsidian/files";
+        this.origin = origin;
         this.secret = secret;
     }
 
     async request(method, path, options = {}) {
-        const suffix = path ? "/" + path.split("/").map(encodeURIComponent).join("/") : "";
         const { headers, ...rest } = options;
         const response = await requestUrl({
-            url: this.url + suffix, method, throw: false, ...rest,
+            url: this.origin + path, method, throw: false, ...rest,
             headers: { Authorization: "Bearer " + this.secret, ...headers },
         });
         if (response.status === 412) throw new Conflict("远端版本已变化，请重新同步");
         if (response.status < 200 || response.status >= 300) {
-            const detail = response.status === 422 ? response.json?.detail : null;
-            throw new Error(typeof detail === "string" ? detail : "Crocuta 返回 HTTP " + response.status);
+            let detail;
+            if ([409, 422].includes(response.status)) {
+                try { detail = response.json?.detail; } catch { /* The proxy may return a plain-text error. */ }
+            }
+            const error = new Error(typeof detail === "string" ? detail : "Crocuta 返回 HTTP " + response.status);
+            error.status = response.status;
+            throw error;
         }
         return response;
     }
 
     async list() {
-        const { json } = await this.request("GET");
+        const { json } = await this.request("GET", SYNC_FILES);
         if (!Array.isArray(json) || json.some(file => !isManaged(file.path) || !VALID_REVISION.test(file.revision))) {
             throw new Error("Crocuta 返回了无法识别的文件清单");
         }
@@ -67,15 +73,32 @@ class CrocutaClient {
     }
 
     async download(path, expected) {
-        const response = await this.request("GET", path);
+        const response = await this.request("GET", this.fileUrl(path));
         if (await hash(response.arrayBuffer) !== expected) throw new Conflict("下载时远端文件已变化");
         return response.arrayBuffer;
     }
 
     async upload(path, data, expected) {
         const headers = expected ? { "If-Match": '"' + expected + '"' } : { "If-None-Match": "*" };
-        const response = await this.request("PUT", path, { contentType: "application/octet-stream", body: data, headers });
+        const response = await this.request("PUT", this.fileUrl(path), { contentType: "application/octet-stream", body: data, headers });
         return response.json.revision;
+    }
+
+    fileUrl(path) {
+        return SYNC_FILES + "/" + path.split("/").map(encodeURIComponent).join("/");
+    }
+
+    async startBlogBuild() {
+        const { json } = await this.request("POST", "/tasks/blog-build/runs");
+        if (json?.status !== "queued" || !RUN_ID.test(json.id)) {
+            throw new Error("Crocuta 返回了无法识别的任务记录");
+        }
+        return json.id;
+    }
+
+    async getTaskRun(id) {
+        const { json } = await this.request("GET", "/task-runs/" + id);
+        return json;
     }
 }
 
@@ -125,8 +148,10 @@ module.exports = class CrocutaSync extends Plugin {
         this.settings = { ...DEFAULTS, ...await this.loadData() };
         this.conflicts = new Map();
         this.running = false;
+        this.building = false;
         this.addSettingTab(new SyncSettings(this));
         this.addCommand({ id: "sync", name: "同步博客文件", callback: () => void this.sync(false) });
+        this.addCommand({ id: "build-blog", name: "构建并部署博客", callback: () => void this.buildBlog() });
         this.addCommand({ id: "resolve-local", name: "解决冲突：上传本地版本", callback: () => this.pick("push") });
         this.addCommand({ id: "resolve-remote", name: "解决冲突：拉取 Crocuta 版本", callback: () => this.pick("pull") });
         this.app.workspace.onLayoutReady(() => {
@@ -135,6 +160,10 @@ module.exports = class CrocutaSync extends Plugin {
         this.registerInterval(window.setInterval(() => {
             if (this.settings.auto && this.settings.secret) void this.sync(true);
         }, 60000));
+    }
+
+    onunload() {
+        this.building = false;
     }
 
     updateLocalFormat() {
@@ -171,13 +200,68 @@ module.exports = class CrocutaSync extends Plugin {
     client() {
         const secret = this.settings.secret && this.app.secretStorage.getSecret(this.settings.secret);
         if (!secret) throw new Error("请先在插件设置中选择应用凭证");
-        const server = endpoint(this.settings.server);
+        return new CrocutaClient(endpoint(this.settings.server), secret);
+    }
+
+    syncClient() {
+        const client = this.client();
+        const server = client.origin;
         if (this.settings.baselineServer !== server) {
             this.settings.baseline = {};
             this.settings.baselineServer = server;
             this.conflicts.clear();
         }
-        return new CrocutaClient(server, secret);
+        return client;
+    }
+
+    async buildBlog() {
+        if (this.building) {
+            new Notice("Crocuta · 已在跟踪博客任务");
+            return;
+        }
+        if (this.running) {
+            new Notice("Crocuta · 请等博客同步或冲突处理完成后再触发");
+            return;
+        }
+        this.building = true;
+        let id;
+        try {
+            const client = this.client();
+            id = await client.startBlogBuild();
+            if (!this.building) return;
+            new Notice("Crocuta · 博客任务已排队", 8000);
+            const deadline = Date.now() + 15 * 60 * 1000;
+            while (this.building && Date.now() < deadline) {
+                await new Promise(resolve => window.setTimeout(resolve, 5000));
+                if (!this.building) return;
+                const run = await client.getTaskRun(id);
+                if (!this.building) return;
+                if (run?.status === "succeeded") {
+                    new Notice("Crocuta · 博客任务已完成", 8000);
+                    return;
+                }
+                if (run?.status === "failed") {
+                    new Notice("Crocuta · 博客任务失败 · " + (run.error || id), 10000);
+                    return;
+                }
+                if (run?.status !== "queued" && run?.status !== "running") {
+                    throw new Error("Crocuta 返回了无法识别的任务状态");
+                }
+            }
+            if (this.building) new Notice("Crocuta · 已停止查询，任务仍可在服务端运行 · " + id, 10000);
+        } catch (error) {
+            if (!this.building) return;
+            if (!id && error.status === 409 && error.message === "This task already has an active run.") {
+                new Notice("Crocuta · 博客任务已经在排队或运行", 8000);
+                return;
+            }
+            const detail = error.status === 403
+                ? "应用凭证缺少 " + (id ? "查询任务" : "触发任务") + "权限"
+                : error.message;
+            new Notice("Crocuta · " + (id ? "查询博客任务失败 · " + id : "触发博客任务失败") + " · " + detail, 10000);
+        } finally {
+            this.building = false;
+        }
     }
 
     async local(path) {
@@ -234,7 +318,7 @@ module.exports = class CrocutaSync extends Plugin {
         if (this.running) return;
         this.running = true;
         try {
-            const client = this.client();
+            const client = this.syncClient();
             await this.updateLocalFormat();
             const remote = await client.list();
             const baseline = this.settings.baseline;
@@ -292,7 +376,7 @@ module.exports = class CrocutaSync extends Plugin {
         if (this.running) return;
         this.running = true;
         try {
-            const client = this.client();
+            const client = this.syncClient();
             const current = this.conflicts.get(path);
             const local = await this.local(path);
             const remote = (await client.list()).get(path);

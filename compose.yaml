@@ -28,7 +28,7 @@ services:
         condition: service_healthy
     networks: [default, data]
     ports:
-      - "127.0.0.1:${CROCUTA_PORT:-8000}:8000"
+      - "127.0.0.1:${CROCUTA_PORT:-4642}:8000"
     healthcheck:
       test: [CMD, python, -c, "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health', timeout=2).close()"]
       interval: 2s
