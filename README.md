@@ -54,3 +54,9 @@ docker compose up -d --build --wait
 ```
 
 启动后打开[http://127.0.0.1:4642/docs](http://127.0.0.1:4642/docs)，点击 **Authorize**，填入 `CROCUTA_ADMIN_TOKEN` 的值。若用 PowerShell 生成，请在同一终端运行 `$env:CROCUTA_ADMIN_TOKEN` 查看并保存，供后续启动复用。
+
+### 博文密码
+
+Markdown 可选字段 `password.pass` 为非空字符串（如 `"0012"`），`password.hint` 为可选提示。两者随文章明文同步和导出，读者在浏览器中即可查看密码及正文。改密或删除 `password` 后重新构建博客生效。
+
+已有数据库升级前停止旧版 API 和执行器、备份数据库，执行 [添加密码列](scripts/add-blog-article-password.sql) 后启动新版服务。重新打包并更新已保存的 blog-build 任务，使其使用新版文章模型。

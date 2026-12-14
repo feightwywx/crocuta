@@ -29,9 +29,9 @@ def register(module: Module) -> None:
             "slug": "text", "title": "text",
             "category": "text", "created": "timestamptz", "modified": "timestamptz",
             "tags": "text[]", "cover": "text", "content": "text", "asset_ids": "uuid[]",
-            "is_publish": "boolean", "preferred_style": "jsonb",
+            "is_publish": "boolean", "password": "jsonb", "preferred_style": "jsonb",
         },
-        nullable=("modified", "cover", "preferred_style"),
+        nullable=("modified", "cover", "password", "preferred_style"),
         name="article",
     ))
     register_sync(module, cards, assets)

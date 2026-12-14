@@ -5,7 +5,7 @@ from typing import Annotated, Literal
 from uuid import UUID
 
 import yaml
-from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints
+from pydantic import BaseModel, BeforeValidator, ConfigDict, Field, StringConstraints, create_model
 
 SLUG_PATTERN = r"^[a-zA-Z0-9][a-zA-Z0-9_-]{0,127}$"
 Title = Annotated[str, StringConstraints(pattern=r"\S", max_length=500)]
@@ -36,6 +36,15 @@ class PreferredStyle(BaseModel):
     font: Literal["sans", "serif"]
 
 
+# "pass" is a Python keyword. Keep the same field name in YAML, JSON and storage.
+ArticlePassword = create_model(
+    "ArticlePassword",
+    __config__=ConfigDict(extra="forbid"),
+    hint=(str | None, None),
+    **{"pass": (str, Field(min_length=1))},
+)
+
+
 class BlogMetadata(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -46,6 +55,7 @@ class BlogMetadata(BaseModel):
     tags: list[str]
     cover: CoverPath | None = None
     is_publish: bool = True
+    password: ArticlePassword | None = None
     preferred_style: PreferredStyle | None = None
 
 

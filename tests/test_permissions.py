@@ -133,13 +133,22 @@ class PermissionsTest(unittest.TestCase):
         self.assertTrue(before["is_publish"])
         self.assertNotIn(b"is_publish:", exported)
         self.request(card_url, w, "PATCH", {"preferred_style": {"font": "invalid"}}, 422)
-        settings = {"is_publish": False, "preferred_style": {"font": "serif"}}
+        self.assertNotIn(b"password:", exported)
+        for invalid in ({"hint": "missing"}, {"pass": ""}, {"pass": 12}):
+            self.request(card_url, w, "PATCH", {"password": invalid}, 422)
+        password = {"pass": "0012", "hint": "四位数字"}
+        settings = {"is_publish": False, "preferred_style": {"font": "serif"}, "password": password}
         self.request(card_url, w, "PATCH", settings)
         draft = self.request(f"/api/blog/{slug}/export", r)
         self.assertIn(b"is_publish: false", draft)
         self.assertIn(b"font: serif", draft)
         imported = self.request(f"/api/blog/{slug}/import", w, "PUT", draft, raw=True)
         self.assertEqual(imported["preferred_style"], settings["preferred_style"])
+        self.assertEqual(imported["password"], password)
+        self.request(card_url, w, "PATCH", {"password": {"pass": "new"}})
+        self.request(f"/api/blog/{slug}/import", w, "PUT", draft, 409, raw=True)
+        self.request(card_url, w, "PATCH", {"password": None})
+        self.assertNotIn(b"password:", self.request(f"/api/blog/{slug}/export", r))
         dated = self.request(card_url, w, "PATCH", {"modified": "2026-12-06T01:23:45Z"})
         self.assertEqual(dated["modified"], "2026-12-06T01:23:45Z")
         self.request("/api/blog/" + slug, w, "PATCH", {"title": "Denied HTTP"}, 403)
