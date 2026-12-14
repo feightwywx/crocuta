@@ -13,7 +13,7 @@ from pydantic import TypeAdapter
 
 from .modules.blog.cards import ASSET_PATH_PATTERN, SLUG_PATTERN, BlogCard, export_markdown
 
-SITE_REVISION = "ad6e38778227eca397fb1821db7e168fabd25513"
+SITE_REVISION = "b6baf4091c0c72e74a8c4077147b9d686720cbaf"
 SITE_ARCHIVE = f"https://codeload.github.com/feightwywx/drwf.ink/tar.gz/{SITE_REVISION}"
 
 
