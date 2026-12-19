@@ -19,6 +19,7 @@ ENABLED_MODULES = {
     "sys_3rdapplist": "crocuta.modules.sys_app_registry.api",
     "sys_permission": "crocuta.modules.sys_app_permission.api",
     "blog": "crocuta.modules.drwf.blog.api",
+    "photography": "crocuta.modules.drwf.photography.api",
 }
 hooks = Hooks()
 
@@ -149,10 +150,13 @@ for module_id, module in modules.items():
         path = f"{prefix}/{route.path.lstrip('/')}" if route.path else prefix
         options = {}
         if route.response_media_type:
+            schema = {"type": "string"}
+            if not route.response_media_type.startswith("text/"):
+                schema["format"] = "binary"
             options = {
                 "response_class": Response,
                 "responses": {200: {"content": {
-                    route.response_media_type: {"schema": {"type": "string"}},
+                    route.response_media_type: {"schema": schema},
                 }}},
             }
         app.add_api_route(path, guarded(hooks, route.operation, route.callback),

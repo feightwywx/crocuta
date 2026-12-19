@@ -12,6 +12,7 @@ from urllib.request import Request, urlopen
 from pydantic import TypeAdapter
 
 from .modules.drwf.blog.cards import ASSET_PATH_PATTERN, SLUG_PATTERN, BlogCard, export_markdown
+from .modules.drwf.photography.cards import Photo
 
 SITE_REVISION = "547ed41f074e8838cc3164a4124858cdfeedda02"
 SITE_ARCHIVE = f"https://codeload.github.com/feightwywx/drwf.ink/tar.gz/{SITE_REVISION}"
@@ -41,6 +42,33 @@ def export_content(site: Path, cards: list[BlogCard], api_url: str, headers: dic
     print(f"Exported {len(cards)} articles and {len(ids)} images. Building the site.", flush=True)
 
 
+def export_photos(directory: Path, api_url: str, headers: dict[str, str]) -> list[Photo]:
+    url = f"{api_url}/api/photography/photos"
+    manifest = TypeAdapter(list[Photo])
+    with urlopen(Request(url, headers=headers), timeout=30) as response:
+        photos = manifest.validate_json(response.read())
+    directory.mkdir()
+    for photo in photos:
+        request = Request(f"{url}/{photo.id}/image", headers=headers)
+        with urlopen(request, timeout=60) as response, (directory / f"{photo.id}.jpg").open("wb") as out:
+            shutil.copyfileobj(response, out)
+    (directory / "manifest.json").write_bytes(manifest.dump_json(photos))
+    print(f"Exported {len(photos)} photos.", flush=True)
+    return photos
+
+
+def verify_photos(site: Path, photos: list[Photo]) -> None:
+    dist = site / "dist"
+    wall = dist / "photography"
+    images = dist / "statics" / "photography"
+    ids = {str(photo.id) for photo in photos}
+    pages = {path.parent.name for path in wall.glob("*/index.html")}
+    expected = {images / id / name for id in ids for name in ("tile.webp", "view.webp")}
+    files = {file for file in images.rglob("*") if file.is_file()}
+    if not (wall / "index.html").is_file() or pages != ids or expected != files:
+        raise ValueError("Photography output does not match the manifest.")
+
+
 def build_blog(api_url: str, output: Path) -> None:
     api_url = api_url.rstrip("/")
     cards_url = f"{api_url}/api/blog"
@@ -66,13 +94,19 @@ def build_blog(api_url: str, output: Path) -> None:
         if bundled_images.is_dir():
             shutil.rmtree(bundled_images)
         export_content(site, cards, api_url, headers)
+        photos = export_photos(root / "photos", api_url, headers)
 
         env = {**os.environ, "ASTRO_TELEMETRY_DISABLED": "1"}
         subprocess.run(
             ["corepack", "yarn", "install", "--immutable"], cwd=site, env=env, check=True, timeout=300
         )
+        subprocess.run(
+            ["node", "scripts/prepare-photography.mjs", str(root / "photos")],
+            cwd=site, env=env, check=True, timeout=600,
+        )
         subprocess.run(["corepack", "yarn", "build"], cwd=site, env=env, check=True, timeout=300)
 
+        verify_photos(site, photos)
         output.mkdir(parents=True, exist_ok=True)
         shutil.copytree(site / "dist", output / "dist")
 

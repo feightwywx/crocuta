@@ -29,14 +29,14 @@ class DeleteResult(BaseModel):
 class Module:
     def __init__(self, name: str, dsn: str, hooks: Hooks):
         self.name = name
-        self._dsn = dsn
+        self.dsn = dsn
         self.hooks = hooks
         self._cards: list[CardStore[Any]] = []
         self.routes: list[Route] = []
         self.tools: list[tuple[str, Callable[..., Any], Operation]] = []
 
     def card(self, definition: CardDefinition[Record]) -> CardStore[Record]:
-        cards = CardStore(self._dsn, definition, self.name, self.hooks)
+        cards = CardStore(self.dsn, definition, self.name, self.hooks)
         self._cards.append(cards)
         return cards
 

@@ -1,11 +1,13 @@
 {
   "name": "构建 drwf.ink 博客",
-  "description": "通过 Crocuta API 获取博客文章和图片，生成 Astro 静态站点。",
+  "description": "通过 Crocuta API 获取博客文章、图片和摄影作品，生成 Astro 静态站点。",
   "type": "dockerfile",
   "shared_files": [
     "crocuta/__init__.py",
     "crocuta/modules/__init__.py",
     "crocuta/modules/drwf/blog/__init__.py",
-    "crocuta/modules/drwf/blog/cards.py"
+    "crocuta/modules/drwf/blog/cards.py",
+    "crocuta/modules/drwf/photography/__init__.py",
+    "crocuta/modules/drwf/photography/cards.py"
   ]
 }

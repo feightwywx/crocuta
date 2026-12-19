@@ -16,16 +16,15 @@ from mcp.client.streamable_http import streamable_http_client
 from mcp.shared._httpx_utils import create_mcp_http_client
 
 
-@unittest.skipUnless(os.environ.get("CROCUTA_TEST_URL"), "Set an isolated CROCUTA_TEST_URL.")
-class PermissionsTest(unittest.TestCase):
-    def request(self, path, token=None, method="GET", body=None, expected=200, raw=False):
+class APITestCase(unittest.TestCase):
+    def request(self, path, token=None, method="GET", body=None, expected=200, raw=False, media_type="text/markdown"):
         data = body
         headers = {}
         if token:
             headers["Authorization"] = "Bearer " + token
         if body is not None:
             if raw:
-                headers["Content-Type"] = "text/markdown"
+                headers["Content-Type"] = media_type
             else:
                 data = json.dumps(body).encode()
                 headers["Content-Type"] = "application/json"
@@ -49,6 +48,9 @@ class PermissionsTest(unittest.TestCase):
     def revoke(self, grant):
         self.request("/api/sys_permission/grants/" + grant["id"], self.admin, "DELETE")
 
+
+@unittest.skipUnless(os.environ.get("CROCUTA_TEST_URL"), "Set an isolated CROCUTA_TEST_URL.")
+class PermissionsTest(APITestCase):
     def test_application_boundaries(self):
         self.base = os.environ["CROCUTA_TEST_URL"]
         self.admin = os.environ["CROCUTA_ADMIN_TOKEN"]
