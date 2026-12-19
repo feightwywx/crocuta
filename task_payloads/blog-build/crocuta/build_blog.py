@@ -59,6 +59,8 @@ def build_blog(api_url: str, output: Path) -> None:
             with tarfile.open(fileobj=response, mode="r|gz") as archive:
                 archive.extractall(root, filter="data")
         site = root / f"drwf.ink-{SITE_REVISION}"
+        if (site / "frontend").is_dir():
+            site = site / "frontend"
 
         bundled_images = site / "public" / "statics" / "blog"
         if bundled_images.is_dir():
