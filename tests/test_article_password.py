@@ -1,7 +1,7 @@
 import unittest
 
-from crocuta.modules.blog.article import BlogRecord, parse_markdown
-from crocuta.modules.blog.sync import markdown_bytes, revision
+from crocuta.modules.drwf.blog.article import BlogRecord, parse_markdown
+from crocuta.modules.drwf.blog.sync import markdown_bytes, revision
 
 
 class ArticlePasswordTest(unittest.TestCase):

@@ -11,9 +11,9 @@ from urllib.request import Request, urlopen
 
 from pydantic import TypeAdapter
 
-from .modules.blog.cards import ASSET_PATH_PATTERN, SLUG_PATTERN, BlogCard, export_markdown
+from .modules.drwf.blog.cards import ASSET_PATH_PATTERN, SLUG_PATTERN, BlogCard, export_markdown
 
-SITE_REVISION = "b6baf4091c0c72e74a8c4077147b9d686720cbaf"
+SITE_REVISION = "547ed41f074e8838cc3164a4124858cdfeedda02"
 SITE_ARCHIVE = f"https://codeload.github.com/feightwywx/drwf.ink/tar.gz/{SITE_REVISION}"
 
 

@@ -5,7 +5,7 @@
   "shared_files": [
     "crocuta/__init__.py",
     "crocuta/modules/__init__.py",
-    "crocuta/modules/blog/__init__.py",
-    "crocuta/modules/blog/cards.py"
+    "crocuta/modules/drwf/blog/__init__.py",
+    "crocuta/modules/drwf/blog/cards.py"
   ]
 }

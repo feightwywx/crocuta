@@ -19,7 +19,7 @@ class TaskInitializationTest(unittest.TestCase):
             query = "SELECT payload FROM sys_task_definition WHERE key = 'blog-build'"
             with ZipFile(BytesIO(conn.execute(query).fetchone()[0])) as archive:
                 self.assertIn("Dockerfile", archive.namelist())
-                self.assertIn("crocuta/modules/blog/cards.py", archive.namelist())
+                self.assertIn("crocuta/modules/drwf/blog/cards.py", archive.namelist())
 
             custom = BytesIO()
             with ZipFile(custom, "w") as archive:

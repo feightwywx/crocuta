@@ -36,10 +36,10 @@ Crocuta 设计上面向类似下面的场景：
 
 安装并启动 Docker，确保 Docker Compose 可用，本机端口 `4642`（Crocuta）和 `15432`（PostgreSQL）空闲。
 
-博客模块位于 `crocuta/modules/blog`。首次构建前在 Crocuta 根目录执行以下命令。
+drwf.ink 的子模块位于 `crocuta/modules/drwf/`，其中 `blog/` 是博客模块。首次构建前在 Crocuta 根目录执行以下命令。
 
 ```sh
-git submodule update --init crocuta/modules/blog
+git submodule update --init crocuta/modules/drwf
 ```
 
 Obsidian 同步插件已迁到 drwf.ink 仓库的 `obsidian-plugin/`。

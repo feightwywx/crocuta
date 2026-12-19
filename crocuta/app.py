@@ -18,7 +18,7 @@ from .web import ApplicationAuth, PermissionMCP, guarded, install_card_routes, i
 ENABLED_MODULES = {
     "sys_3rdapplist": "crocuta.modules.sys_app_registry.api",
     "sys_permission": "crocuta.modules.sys_app_permission.api",
-    "blog": "crocuta.modules.blog.api",
+    "blog": "crocuta.modules.drwf.blog.api",
 }
 hooks = Hooks()
 
