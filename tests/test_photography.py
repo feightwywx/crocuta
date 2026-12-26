@@ -9,7 +9,7 @@ from PIL import Image, TiffImagePlugin
 from crocuta.modules.drwf.photography.jpeg import decode
 
 
-def jpeg(color="blue", metadata=False):
+def jpeg(color="blue", metadata=False, equivalent=0):
     out = BytesIO()
     tags = Image.Exif()
     if metadata:
@@ -19,7 +19,7 @@ def jpeg(color="blue", metadata=False):
         tags[274] = 6
         tags[34665] = {
             36867: "2022:02:01 16:11:01", 33434: TiffImagePlugin.IFDRational(1, 170),
-            34855: 160, 37386: 55, 33437: 9, 42036: "XF18-55mm",
+            34855: 160, 37386: 55, 41989: equivalent, 33437: 9, 42036: "XF18-55mm",
         }
     Image.new("RGB", (60, 40), color).save(out, "JPEG", exif=tags)
     return out.getvalue()
@@ -31,8 +31,10 @@ class PhotoTest(test_permissions.APITestCase):
         self.assertNotIn("private", info.model_dump_json())
         self.assertEqual(info.taken_at.isoformat(), "2022-02-01T16:11:01")
         self.assertEqual(info.exif.model_dump(), dict(
-            camera="FUJIFILM X-S10", lens="XF18-55mm", focal_length_mm=55, f_number=9,
+            camera="FUJIFILM X-S10", lens="XF18-55mm", focal_length_mm=55, focal_length_35mm=83, f_number=9,
             exposure_time="1/170", iso=160))
+        self.assertEqual(decode(jpeg(metadata=True, equivalent=84)).exif.focal_length_35mm, 84)
+        self.assertIsNone(decode(jpeg()).exif.focal_length_35mm)
         self.assertIsNone(decode(jpeg()).taken_at)
 
     @unittest.skipUnless(os.environ.get("CROCUTA_TEST_URL"), "Use an isolated API.")
