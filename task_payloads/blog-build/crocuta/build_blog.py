@@ -14,7 +14,7 @@ from pydantic import TypeAdapter
 from .modules.drwf.blog.cards import ASSET_PATH_PATTERN, SLUG_PATTERN, BlogCard, export_markdown
 from .modules.drwf.photography.cards import Photo
 
-SITE_REVISION = "547ed41f074e8838cc3164a4124858cdfeedda02"
+SITE_REVISION = "5891af25e145c3e3d2e00732acab5321628c4f14"
 SITE_ARCHIVE = f"https://codeload.github.com/feightwywx/drwf.ink/tar.gz/{SITE_REVISION}"
 
 
